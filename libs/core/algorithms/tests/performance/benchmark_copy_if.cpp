@@ -22,14 +22,14 @@
 #include <vector>
 
 ///////////////////////////////////////////////////////////////////////////////
-template <typename ExPolicy>
+template <typename ExPolicy, typename T>
 double run_copy_if_benchmark(int test_count, ExPolicy policy,
-    std::vector<int> const& c, std::vector<int>& dest)
+    std::vector<T> const& c, std::vector<T>& dest)
 {
     std::uint64_t time = 0;
     std::size_t dummy = 0;
 
-    auto pred = [](auto const& x) { return x > 0; };
+    auto pred = hpx::simd_safe([](auto const& x) { return x > 0; });
 
     for (int i = 0; i < test_count; ++i)
     {
@@ -48,8 +48,9 @@ double run_copy_if_benchmark(int test_count, ExPolicy policy,
     return (static_cast<double>(time) * 1e-9) / test_count;
 }
 
+template <typename T>
 double run_copy_if_benchmark_std(
-    int test_count, std::vector<int> const& c, std::vector<int>& dest)
+    int test_count, std::vector<T> const& c, std::vector<T>& dest)
 {
     std::uint64_t time = 0;
     std::size_t dummy = 0;
@@ -58,7 +59,7 @@ double run_copy_if_benchmark_std(
     {
         std::uint64_t elapsed = hpx::chrono::high_resolution_clock::now();
         auto result = std::copy_if(
-            c.begin(), c.end(), dest.begin(), [](int x) { return x > 0; });
+            c.begin(), c.end(), dest.begin(), [](T x) { return x > 0; });
         time += hpx::chrono::high_resolution_clock::now() - elapsed;
         dummy += static_cast<std::size_t>(result - dest.begin());
     }
@@ -72,13 +73,14 @@ double run_copy_if_benchmark_std(
 }
 
 ///////////////////////////////////////////////////////////////////////////////
+template <typename T>
 void run_benchmark(std::size_t vector_size, int test_count, int selectivity,
-    bool reverse_order)
+    bool reverse_order, bool clustered)
 {
     std::cout << "* Preparing Benchmark..." << std::endl;
 
-    std::vector<int> c(vector_size);
-    std::vector<int> dest(vector_size, 0);
+    std::vector<T> c(vector_size);
+    std::vector<T> dest(vector_size, 0);
 
     // Touch all pages of dest upfront to eliminate first-touch allocation
     // overhead
@@ -92,6 +94,13 @@ void run_benchmark(std::size_t vector_size, int test_count, int selectivity,
     else if (selectivity >= 100)
     {
         std::fill(c.begin(), c.end(), 1);
+    }
+    else if (clustered)
+    {
+        for (std::size_t i = 0; i != vector_size; ++i)
+        {
+            c[i] = i % 100 < static_cast<std::size_t>(selectivity) ? 1 : -1;
+        }
     }
     else
     {
@@ -186,7 +195,20 @@ int hpx_main(hpx::program_options::variables_map& vm)
     std::cout << "----------------------------------------------\n"
               << std::endl;
 
-    run_benchmark(vector_size, test_count, selectivity, reverse_order);
+    bool const clustered = vm.count("clustered") != 0;
+    bool const int64 = vm.count("int64") != 0;
+    std::cout << "clustered    : " << (clustered ? "yes" : "no") << '\n';
+    std::cout << "element bits : " << (int64 ? 64 : 32) << '\n';
+    if (int64)
+    {
+        run_benchmark<std::int64_t>(
+            vector_size, test_count, selectivity, reverse_order, clustered);
+    }
+    else
+    {
+        run_benchmark<std::int32_t>(
+            vector_size, test_count, selectivity, reverse_order, clustered);
+    }
 
     return hpx::local::finalize();
 }
@@ -204,7 +226,9 @@ int main(int argc, char* argv[])
         "number of runs to average (default: 10)")("selectivity",
         value<int>()->default_value(50),
         "percentage of matching elements (0 to 100, default: 50)")(
-        "reverse_order", "run policies in reverse order");
+        "reverse_order", "run policies in reverse order")(
+        "clustered", "group selections into runs of up to 100 elements")(
+        "int64", "use 64-bit elements instead of 32-bit elements");
 
     std::vector<std::string> const cfg = {"hpx.os_threads=all"};
 
