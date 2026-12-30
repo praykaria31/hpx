@@ -65,6 +65,11 @@ namespace single_loop {
                 {"replace", factors::replace, {"replace", "replace_coin"}},
                 {"reduce", factors::reduce<double>, {"reduce_plus"}},
                 {"copy_if", factors::copy_if, {"copy_if", "copy_if_coin"}},
+                // Diagnostic series use the same production factor.
+                {"copy_if_scalar", factors::copy_if,
+                    {"copy_if_scalar", "copy_if_coin_scalar"}},
+                {"copy_if_auto_simd", factors::copy_if,
+                    {"copy_if_auto_simd", "copy_if_coin_auto_simd"}},
                 {"remove", factors::remove, {"remove", "remove_coin"}},
                 {"unique", factors::unique, {"unique", "unique_coin"}},
                 {"partition_copy", factors::partition_copy,
